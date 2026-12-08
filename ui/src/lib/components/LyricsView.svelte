@@ -258,6 +258,10 @@
 			hasScrolled = false;
 			userScrollUntil = 0;
 		}
+		// Lite mode turns the motion off even while the manual-scroll guard holds the position: a
+		// glide already running would otherwise keep repainting the panel until it ended. The guard
+		// below still suspends new position changes; it just no longer keeps old motion alive.
+		if (lite()) cancelGlides();
 		if (i < 0 || !scroller || Date.now() < userScrollUntil) return;
 		// Opening mid-song jumps straight to the line; after that, glide — unless lite mode
 		// asked for line flips instead: a glide repaints the whole panel for its length.
@@ -267,6 +271,13 @@
 
 	/** The line glides that are still running, so a jump can stop them. */
 	let gliding: Animation[] = [];
+
+	/** Stops every glide still running: lite mode has no motion, and a jump lands at once. */
+	function cancelGlides() {
+		gliding = gliding.filter((a) => a.playState === 'running');
+		for (const a of gliding) a.cancel();
+		gliding = [];
+	}
 
 	/** Puts line `i` a bit above the middle, where more of what's coming shows than of what's gone.
 	 *  The scroller jumps there at once and every line on screen eases from where it was, each on its
@@ -289,11 +300,9 @@
 		const delta = to - from;
 		if (!smooth) {
 			// A jump lands the lines at once, so any glide still running must stop — even when this
-			// line is already placed and there is no delta to scroll. Otherwise turning lite mode on
-			// left the previous line's animation running under it.
-			gliding = gliding.filter((a) => a.playState === 'running');
-			for (const a of gliding) a.cancel();
-			gliding = [];
+			// line is already placed and there is no delta to scroll. (The effect above also stops
+			// them the moment lite mode is on, before the manual-scroll guard can return.)
+			cancelGlides();
 			if (Math.abs(delta) < 1) return;
 			box.scrollTo({ top: to, behavior: 'instant' });
 			return;
