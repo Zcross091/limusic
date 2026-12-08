@@ -77,6 +77,8 @@ export function liteAutoStep(s: LiteAuto, percents: number[], now: number): Lite
 
 let state = liteAutoInit();
 let timer: ReturnType<typeof setInterval> | undefined;
+/** Bumped whenever polling stops, so a completion from an earlier run can be told apart. */
+let generation = 0;
 
 /** The wire shape of Rust's `GpuBusy` — §5 pins camelCase on the frontend side. */
 interface GpuBusy {
@@ -85,6 +87,9 @@ interface GpuBusy {
 }
 
 async function poll(): Promise<void> {
+	// Captured before the await: the switch can be turned off (and back on) while this invoke is
+	// in flight, and its answer then belongs to a run that no longer exists.
+	const run = generation;
 	let cards: GpuBusy[];
 	try {
 		cards = await invoke<GpuBusy[]>('gpu_busy_percents');
@@ -92,10 +97,10 @@ async function poll(): Promise<void> {
 		// A failed poll is not a sample: the streaks wait, the app never notices.
 		return;
 	}
+	// A completion from an earlier run is stale: it must not feed this run's streaks or arm Lite
+	// mode behind the current run's back. A completion from the current run is still accepted.
+	if (run !== generation) return;
 	const next = liteAutoStep(state, cards.map((c) => c.busyPercent), Date.now());
-	// A sample that lands after the switch went off is stale: it must not re-arm or touch the
-	// class behind the stopped poll's back.
-	if (timer === undefined) return;
 	state = next;
 	if (next.armed !== autoArmed.value) {
 		// Only the effective mode matters: if the user's own switch already has lite on, arming or
@@ -134,6 +139,9 @@ export function stopLiteAutoPolling(): void {
 		clearInterval(timer);
 		timer = undefined;
 	}
+	// Invalidate the run's in-flight poll(s): a sample read before the switch went off must not land
+	// after it, and a re-enable starts a new run with its own generation.
+	generation += 1;
 	const wasLite = lite();
 	state = liteAutoInit();
 	autoArmed.value = false;
