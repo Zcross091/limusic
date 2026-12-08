@@ -19,7 +19,7 @@
 	//   - nothing full-screen animates. A moving viewport-sized layer damages the whole viewport
 	//     every frame and drags every other repaint with it.
 	// Depth comes from radial gradients, which are painted fills and cost nothing.
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { fade, fly, scale } from 'svelte/transition';
@@ -273,7 +273,9 @@
 	$effect(() => {
 		if (lyricsColumn && lyricsCol)
 			lyricsCol.animate([{ opacity: 0, transform: 'translateY(24px)' }, {}], {
-				duration: ms(400),
+				// The entrance is triggered by the column appearing, not by the mode: reading the
+				// duration untracked keeps disarming lite mode from replaying it over a visible column.
+				duration: untrack(() => ms(400)),
 				easing: 'cubic-bezier(0.33, 1, 0.68, 1)' // cubicOut
 			});
 	});
